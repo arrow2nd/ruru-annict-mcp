@@ -10,7 +10,7 @@ import { registerWorkTools } from "./tools/works.ts";
 export function createMcpServer(client: AnnictClient): McpServer {
 	const server = new McpServer({
 		name: "ruru-annict-mcp",
-		version: "0.4.0",
+		version: "1.0.0",
 	});
 
 	registerWorkTools(server, client);
