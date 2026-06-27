@@ -1,7 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { AnnictClient } from "../annict-client.ts";
-import { formatRecords } from "../formatters.ts";
+import { formatRecordsConnection } from "../formatters.ts";
 
 export function registerRecordTools(
 	server: McpServer,
@@ -10,37 +10,35 @@ export function registerRecordTools(
 	server.registerTool(
 		"get_records",
 		{
-			description:
-				"アニメのエピソードへの記録（感想・評価）一覧を取得する",
+			description: "自分のアニメ視聴記録一覧を取得する",
 			inputSchema: {
-				filter_episode_id: z
-					.number()
-					.optional()
-					.describe("エピソードIDで絞り込み"),
-				filter_has_record_comment: z
+				has_comment: z
 					.boolean()
 					.optional()
 					.describe("コメント付きの記録のみ取得"),
-				sort_id: z
-					.enum(["asc", "desc"])
+				order_by: z
+					.enum([
+						"CREATED_AT_DESC",
+						"CREATED_AT_ASC",
+						"LIKES_COUNT_DESC",
+						"LIKES_COUNT_ASC",
+					])
 					.optional()
-					.describe("IDでソート"),
-				sort_likes_count: z
-					.enum(["asc", "desc"])
+					.describe("ソート順"),
+				first: z
+					.number()
 					.optional()
-					.describe("いいね数でソート"),
-				page: z.number().optional().describe("ページ番号"),
-				per_page: z.number().optional().describe("1ページあたりの件数（デフォルト: 25, 最大: 50）"),
+					.describe("取得件数（デフォルト: 25, 最大: 50）"),
+				after: z.string().optional().describe("カーソル（次ページ取得用）"),
 			},
 		},
 		async (args) => {
 			const result = await client.getRecords(args);
-
 			return {
 				content: [
 					{
 						type: "text" as const,
-						text: formatRecords(result),
+						text: formatRecordsConnection(result.viewer.records),
 					},
 				],
 			};

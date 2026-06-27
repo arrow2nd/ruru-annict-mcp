@@ -1,7 +1,11 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { AnnictClient } from "../annict-client.ts";
-import { formatWorks } from "../formatters.ts";
+import {
+	formatLibraryConnection,
+	formatWorkInfo,
+	formatWorksConnection,
+} from "../formatters.ts";
 
 export function registerWorkTools(
 	server: McpServer,
@@ -13,42 +17,43 @@ export function registerWorkTools(
 			description:
 				"Annict（アニメ視聴管理サービス）でアニメ作品を検索する。タイトル・シーズン等で絞り込み可能",
 			inputSchema: {
-				filter_title: z
+				titles: z.string().optional().describe("タイトルで検索"),
+				seasons: z
+					.array(z.string())
+					.optional()
+					.describe('シーズンで絞り込み（例: ["2024-winter", "2024-spring"]）'),
+				annict_ids: z
+					.array(z.number())
+					.optional()
+					.describe("Annict IDで絞り込み"),
+				order_by: z
+					.enum([
+						"SEASON_DESC",
+						"SEASON_ASC",
+						"WATCHERS_COUNT_DESC",
+						"WATCHERS_COUNT_ASC",
+					])
+					.optional()
+					.describe("ソート順"),
+				first: z
+					.number()
+					.optional()
+					.describe("取得件数（デフォルト: 25, 最大: 50）"),
+				after: z
 					.string()
 					.optional()
-					.describe("タイトルで絞り込み"),
-				filter_season: z
-					.string()
-					.optional()
-					.describe("リリース時期で絞り込み（例: 2024-winter, 2024-spring, 2024-summer, 2024-autumn）"),
-				filter_ids: z
-					.string()
-					.optional()
-					.describe("作品IDをカンマ区切りで指定して絞り込み（例: 1,2,3）"),
-				sort_id: z
-					.enum(["asc", "desc"])
-					.optional()
-					.describe("IDでソート"),
-				sort_season: z
-					.enum(["asc", "desc"])
-					.optional()
-					.describe("シーズンでソート"),
-				sort_watchers_count: z
-					.enum(["asc", "desc"])
-					.optional()
-					.describe("視聴者数でソート"),
-				page: z.number().optional().describe("ページ番号"),
-				per_page: z.number().optional().describe("1ページあたりの件数（デフォルト: 25, 最大: 50）"),
+					.describe(
+						"カーソル（次ページ取得用、pageInfo.endCursor の値を指定）",
+					),
 			},
 		},
 		async (args) => {
 			const result = await client.searchWorks(args);
-
 			return {
 				content: [
 					{
 						type: "text" as const,
-						text: formatWorks(result),
+						text: formatWorksConnection(result.searchWorks),
 					},
 				],
 			};
@@ -56,35 +61,68 @@ export function registerWorkTools(
 	);
 
 	server.registerTool(
-		"get_my_works",
+		"get_work_info",
 		{
 			description:
-				"自分がステータスを付けたアニメ作品の一覧を取得する",
+				"Annictのアニメ作品の詳細情報を取得する。エピソード・キャスト・スタッフ・レビューを含む",
 			inputSchema: {
-				filter_status: z
-					.enum(["wanna_watch", "watching", "watched", "on_hold", "stop_watching"])
-					.optional()
-					.describe("視聴ステータスで絞り込み"),
-				sort_id: z
-					.enum(["asc", "desc"])
-					.optional()
-					.describe("IDでソート"),
-				sort_season: z
-					.enum(["asc", "desc"])
-					.optional()
-					.describe("シーズンでソート"),
-				page: z.number().optional().describe("ページ番号"),
-				per_page: z.number().optional().describe("1ページあたりの件数（デフォルト: 25, 最大: 50）"),
+				annict_id: z.number().describe("作品のAnnict ID"),
 			},
 		},
 		async (args) => {
-			const result = await client.getMyWorks(args);
+			const result = await client.getWorkInfo(args.annict_id);
+			const work = result.searchWorks.nodes[0];
 
+			if (!work) {
+				return {
+					content: [
+						{ type: "text" as const, text: "作品が見つかりませんでした" },
+					],
+				};
+			}
+
+			return {
+				content: [{ type: "text" as const, text: formatWorkInfo(work) }],
+			};
+		},
+	);
+
+	server.registerTool(
+		"get_library",
+		{
+			description:
+				"自分の視聴ライブラリを取得する。視聴ステータスやシーズンで絞り込み可能",
+			inputSchema: {
+				states: z
+					.array(
+						z.enum([
+							"WANNA_WATCH",
+							"WATCHING",
+							"WATCHED",
+							"ON_HOLD",
+							"STOP_WATCHING",
+						]),
+					)
+					.optional()
+					.describe("視聴ステータスで絞り込み"),
+				seasons: z
+					.array(z.string())
+					.optional()
+					.describe('シーズンで絞り込み（例: ["2024-winter"]）'),
+				first: z
+					.number()
+					.optional()
+					.describe("取得件数（デフォルト: 25, 最大: 50）"),
+				after: z.string().optional().describe("カーソル（次ページ取得用）"),
+			},
+		},
+		async (args) => {
+			const result = await client.getLibrary(args);
 			return {
 				content: [
 					{
 						type: "text" as const,
-						text: formatWorks(result),
+						text: formatLibraryConnection(result.viewer.libraryEntries),
 					},
 				],
 			};

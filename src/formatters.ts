@@ -1,15 +1,18 @@
 import type {
-	PaginatedResponse,
-	Work,
+	Cast,
+	Character,
+	Connection,
 	Episode,
+	Organization,
+	Person,
+	Program,
 	Record,
 	Review,
-	User,
-	Activity,
-	Program,
-	Cast,
 	Staff,
-} from "./annict-client.ts";
+	User,
+	Work,
+	WorkInfo,
+} from "./graphql/types.ts";
 
 function yamlStr(value: string): string {
 	if (value === "") {
@@ -58,200 +61,285 @@ function listItem(text: string): string {
 		.join("\n")}`;
 }
 
-function formatWork(w: Work): string {
+function formatDate(isoString: string): string {
+	return isoString.substring(0, 10);
+}
+
+export function formatWork(w: Work): string {
 	return lines(
+		field("annict_id", w.annictId),
 		field("id", w.id),
 		field("title", w.title),
-		field("media", w.media_text),
-		field("season", w.season_name_text),
-		field("episodes_count", w.episodes_count),
-		field("watchers_count", w.watchers_count),
-		field("reviews_count", w.reviews_count),
-		field("official_site_url", w.official_site_url),
-		field("wikipedia_url", w.wikipedia_url),
+		field("media", w.media),
+		w.seasonYear && w.seasonName
+			? field("season", `${w.seasonYear}-${w.seasonName}`)
+			: false,
+		field("episodes_count", w.episodesCount),
+		field("watchers_count", w.watchersCount),
+		field("viewer_status", w.viewerStatusState),
+		field("official_site_url", w.officialSiteUrl),
+		field("wikipedia_url", w.wikipediaUrl),
 	);
 }
 
-function formatEpisode(e: Episode): string {
+export function formatWorkInfo(w: WorkInfo): string {
+	const base = formatWork(w);
+	const image = w.image?.recommendedImageUrl
+		? field("image_url", w.image.recommendedImageUrl)
+		: false;
+	const satisfaction = field("satisfaction_rate", w.satisfactionRate);
+
+	const episodesSection =
+		w.episodes.nodes.length > 0
+			? `episodes:\n${w.episodes.nodes.map((e) => listItem(formatEpisode(e))).join("\n")}`
+			: false;
+
+	const castsSection =
+		w.casts.nodes.length > 0
+			? `casts:\n${w.casts.nodes.map((c) => listItem(formatCast(c))).join("\n")}`
+			: false;
+
+	const staffsSection =
+		w.staffs.nodes.length > 0
+			? `staffs:\n${w.staffs.nodes.map((s) => listItem(formatStaff(s))).join("\n")}`
+			: false;
+
+	const reviewsSection =
+		w.reviews.nodes.length > 0
+			? `reviews:\n${w.reviews.nodes.map((r) => listItem(formatReview(r))).join("\n")}`
+			: false;
+
 	return lines(
+		base,
+		image,
+		satisfaction,
+		episodesSection,
+		castsSection,
+		staffsSection,
+		reviewsSection,
+	);
+}
+
+export function formatEpisode(e: Episode): string {
+	return lines(
+		field("annict_id", e.annictId),
 		field("id", e.id),
-		field("number", e.number_text),
+		field("number_text", e.numberText),
 		field("title", e.title),
-		field("records_count", e.records_count),
+		field("records_count", e.recordsCount),
+		field("viewer_did_track", e.viewerDidTrack),
 	);
 }
 
-function formatRecord(r: Record): string {
+export function formatRecord(r: Record): string {
 	return lines(
+		field("annict_id", r.annictId),
 		field("id", r.id),
 		field("user", r.user.name),
 		field("work", r.work.title),
-		field("episode", r.episode.number_text || `EP${r.episode.id}`),
-		field("rating", r.rating_state),
-		field("comment", r.comment),
-		field("likes_count", r.likes_count),
-		field("created_at", r.created_at.split("T")[0]),
+		field("episode", r.episode.numberText),
+		field("rating_state", r.ratingState),
+		field("likes_count", r.likesCount),
+		field("date", formatDate(r.createdAt)),
 	);
 }
 
-function formatReview(r: Review): string {
-	const ratingEntries = lines(
-		field("animation", r.rating_animation_state),
-		field("music", r.rating_music_state),
-		field("story", r.rating_story_state),
-		field("character", r.rating_character_state),
-		field("overall", r.rating_overall_state),
+export function formatReview(r: Review): string {
+	const ratings = lines(
+		field("overall", r.ratingOverallState),
+		field("animation", r.ratingAnimationState),
+		field("music", r.ratingMusicState),
+		field("story", r.ratingStoryState),
+		field("character", r.ratingCharacterState),
 	);
 
 	return lines(
+		field("annict_id", r.annictId),
 		field("id", r.id),
-		field("title", r.title || "(無題)"),
-		field("work", r.work.title),
+		field("title", r.title),
 		field("user", r.user.name),
-		ratingEntries && `ratings:\n${indent(ratingEntries)}`,
+		ratings ? `ratings:\n${indent(ratings)}` : false,
 		field("body", r.body),
-		field("likes_count", r.likes_count),
-		field("created_at", r.created_at.split("T")[0]),
+		field("likes_count", r.likesCount),
+		field("date", formatDate(r.createdAt)),
 	);
 }
 
-function formatUser(u: User): string {
+export function formatUser(u: User): string {
+	const statusCounts = lines(
+		field("wanna_watch", u.wannaWatchCount),
+		field("watching", u.watchingCount),
+		field("watched", u.watchedCount),
+		field("on_hold", u.onHoldCount),
+		field("stop_watching", u.stopWatchingCount),
+	);
+
 	return lines(
-		field("id", u.id),
+		field("annict_id", u.annictId),
 		field("name", u.name),
 		field("username", u.username),
-		field("records_count", u.records_count),
-		field("followings_count", u.followings_count),
-		field("followers_count", u.followers_count),
-		`status:\n${indent(
-			lines(
-				field("wanna_watch", u.wanna_watch_count),
-				field("watching", u.watching_count),
-				field("watched", u.watched_count),
-				field("on_hold", u.on_hold_count),
-				field("stop_watching", u.stop_watching_count),
-			),
-		)}`,
+		field("records_count", u.recordsCount),
+		field("followings_count", u.followingsCount),
+		field("followers_count", u.followersCount),
+		`status:\n${indent(statusCounts)}`,
 		field("url", u.url),
 	);
 }
 
-function formatActivity(a: Activity): string {
-	const parts: (string | false)[] = [
-		field("id", a.id),
-		field("user", a.user.name),
-		field("action", a.action),
-		a.work ? field("work", a.work.title) : false,
-		field("created_at", a.created_at.split("T")[0]),
-	];
-
-	if (a.record) {
-		parts.push(field("rating", a.record.rating_state));
-		parts.push(field("comment", a.record.comment));
-	}
-	if (a.review) {
-		parts.push(field("review_body", a.review.body));
-	}
-	if (a.status) {
-		parts.push(field("status", a.status.kind));
-	}
-
-	return lines(...parts);
-}
-
-function formatProgram(p: Program): string {
-	const epText = p.episode.number_text || "";
-	const epTitle = p.episode.title ? `「${p.episode.title}」` : "";
+export function formatProgram(p: Program): string {
+	const episodeText = [p.episode.numberText, p.episode.title]
+		.filter(Boolean)
+		.join(" ");
 
 	return lines(
 		field("id", p.id),
 		field("work", p.work.title),
-		field("episode", `${epText}${epTitle}`),
+		field("episode", episodeText || null),
 		field("channel", p.channel.name),
-		field("started_at", p.started_at),
-		field("is_rebroadcast", p.is_rebroadcast),
+		field("started_at", p.startedAt),
+		field("rebroadcast", p.rebroadcast),
 	);
 }
 
-function formatCast(c: Cast): string {
+export function formatCast(c: Cast): string {
 	return lines(
-		field("id", c.id),
 		field("character", c.character.name),
-		field("name", c.name),
+		field("person", c.person.name),
 	);
 }
 
-function formatStaff(s: Staff): string {
-	const name = s.name || s.organization?.name || "";
-	const role = s.role_text || s.role_other || "";
+export function formatStaff(s: Staff): string {
+	const name = s.resource?.name ?? s.name;
+	const role = s.roleText;
+
+	return lines(field("name", name), field("role", role || null));
+}
+
+export function formatCharacter(c: Character): string {
 	return lines(
-		field("id", s.id),
-		field("name", name),
-		field("role", role),
+		field("annict_id", c.annictId),
+		field("id", c.id),
+		field("name", c.name),
+		field("name_kana", c.nameKana),
+		field("name_en", c.nameEn),
+		field("age", c.age),
+		field("birthday", c.birthday),
+		field("description", c.description),
+		field("favorites_count", c.favoriteCharactersCount),
 	);
 }
 
-function formatPaginated<T>(
-	result: PaginatedResponse<T>,
-	key: keyof PaginatedResponse<T>,
+export function formatPerson(p: Person): string {
+	return lines(
+		field("annict_id", p.annictId),
+		field("id", p.id),
+		field("name", p.name),
+		field("name_kana", p.nameKana),
+		field("name_en", p.nameEn),
+		field("birthday", p.birthday),
+		field("url", p.url),
+		field("wikipedia_url", p.wikipediaUrl),
+		field("favorites_count", p.favoritePeopleCount),
+		field("casts_count", p.castsCount),
+		field("staffs_count", p.staffsCount),
+	);
+}
+
+export function formatOrganization(o: Organization): string {
+	return lines(
+		field("annict_id", o.annictId),
+		field("id", o.id),
+		field("name", o.name),
+		field("name_kana", o.nameKana),
+		field("name_en", o.nameEn),
+		field("url", o.url),
+		field("wikipedia_url", o.wikipediaUrl),
+		field("favorites_count", o.favoriteOrganizationsCount),
+		field("staffs_count", o.staffsCount),
+	);
+}
+
+export function formatUnwatchedEpisodes(
+	entries: { work: { title: string }; nextEpisode: Episode | null }[],
+): string {
+	const filtered = entries.filter((e) => e.nextEpisode !== null);
+
+	if (filtered.length === 0) {
+		return "items: []";
+	}
+
+	const items = filtered
+		.map((e) => {
+			const content = lines(
+				field("work", e.work.title),
+				`next_episode:\n${indent(formatEpisode(e.nextEpisode as Episode))}`,
+			);
+			return listItem(content);
+		})
+		.join("\n");
+
+	return `items:\n${items}`;
+}
+
+function formatConnection<T>(
+	connection: Connection<T>,
 	formatter: (item: T) => string,
 ): string {
-	const items = result[key] as T[] | undefined;
-
-	const page =
-		result.next_page !== null
-			? result.next_page - 1
-			: result.prev_page !== null
-				? result.prev_page + 1
-				: null;
+	const { edges, pageInfo } = connection;
 
 	const header = lines(
-		`total_count: ${result.total_count}`,
-		page !== null && `page: ${page}`,
+		`has_next_page: ${pageInfo.hasNextPage}`,
+		pageInfo.endCursor ? field("end_cursor", pageInfo.endCursor) : false,
 	);
 
-	if (!items || items.length === 0) {
+	if (edges.length === 0) {
 		return `${header}\nitems: []`;
 	}
 
-	const formattedItems = items
-		.map((item) => listItem(formatter(item)))
-		.join("\n");
-	return `${header}\nitems:\n${formattedItems}`;
+	const items = edges.map(({ node }) => listItem(formatter(node))).join("\n");
+	return `${header}\nitems:\n${items}`;
 }
 
-export function formatWorks(result: PaginatedResponse<Work>): string {
-	return formatPaginated(result, "works", formatWork);
+export function formatWorksConnection(connection: Connection<Work>): string {
+	return formatConnection(connection, formatWork);
 }
 
-export function formatEpisodes(result: PaginatedResponse<Episode>): string {
-	return formatPaginated(result, "episodes", formatEpisode);
-}
-
-export function formatRecords(result: PaginatedResponse<Record>): string {
-	return formatPaginated(result, "records", formatRecord);
-}
-
-export function formatReviews(result: PaginatedResponse<Review>): string {
-	return formatPaginated(result, "reviews", formatReview);
-}
-
-export function formatActivities(
-	result: PaginatedResponse<Activity>,
+export function formatEpisodesConnection(
+	connection: Connection<Episode>,
 ): string {
-	return formatPaginated(result, "activities", formatActivity);
+	return formatConnection(connection, formatEpisode);
 }
 
-export function formatPrograms(result: PaginatedResponse<Program>): string {
-	return formatPaginated(result, "programs", formatProgram);
+export function formatRecordsConnection(
+	connection: Connection<Record>,
+): string {
+	return formatConnection(connection, formatRecord);
 }
 
-export function formatCasts(result: PaginatedResponse<Cast>): string {
-	return formatPaginated(result, "casts", formatCast);
+export function formatProgramsConnection(
+	connection: Connection<Program>,
+): string {
+	return formatConnection(connection, formatProgram);
 }
 
-export function formatStaffs(result: PaginatedResponse<Staff>): string {
-	return formatPaginated(result, "staffs", formatStaff);
+export function formatLibraryConnection(
+	connection: Connection<{ work: Work }>,
+): string {
+	return formatConnection(connection, (entry) => formatWork(entry.work));
 }
 
-export { formatUser };
+export function formatCharactersConnection(
+	connection: Connection<Character>,
+): string {
+	return formatConnection(connection, formatCharacter);
+}
+
+export function formatPeopleConnection(connection: Connection<Person>): string {
+	return formatConnection(connection, formatPerson);
+}
+
+export function formatOrganizationsConnection(
+	connection: Connection<Organization>,
+): string {
+	return formatConnection(connection, formatOrganization);
+}
